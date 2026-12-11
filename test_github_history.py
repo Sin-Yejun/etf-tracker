@@ -36,7 +36,7 @@ class HistoryTests(unittest.TestCase):
     def test_conflict_is_not_retried(self):
         h=FakeHistory();h.files['runtime/a.json']=b'newer'
         with self.assertRaises(HistoryError):h.put('runtime/a.json',b'mine',b'older')
-        self.assertEqual(h.writes,1);self.assertEqual(h.sleeps,[])
+        self.assertEqual(h.writes,1);self.assertEqual(h.sleeps,[1,2,4,8])  # only re-reads, never a re-send
     def test_transient_read_failure_retried(self):
         h=FakeHistory();h.files['runtime/a.json']=b'x';h.fail_gets=2
         self.assertEqual(h.read('runtime/a.json'),b'x')
@@ -52,6 +52,23 @@ class HistoryTests(unittest.TestCase):
             h=FakeHistory();h.files['runtime/state.json']=raw
             with self.assertRaises(HistoryError):StateStore(h).load()
             self.assertEqual(h.files['runtime/state.json'],raw)
+    def test_stale_readback_after_write_is_rechecked(self):
+        h=FakeHistory();h.files['runtime/state.json']=b'old'
+        real=h.request;stale=[2]
+        def request(method,path,payload=None,raw=False):
+            if method=='GET' and stale[0]:stale[0]-=1;return b'older'
+            return real(method,path,payload,raw)
+        h.request=request
+        h.put('runtime/state.json',b'new',b'old')
+        self.assertEqual(h.files['runtime/state.json'],b'new');self.assertEqual(h.sleeps,[1,2])
+    def test_persistent_readback_mismatch_still_fails(self):
+        h=FakeHistory();h.files['runtime/state.json']=b'old'
+        real=h.request
+        def request(method,path,payload=None,raw=False):
+            if method=='GET':return b'other'
+            return real(method,path,payload,raw)
+        h.request=request
+        with self.assertRaises(HistoryError):h.put('runtime/state.json',b'new',b'old')
     def test_immutable_collision(self):
         h=FakeHistory();h.immutable('runtime/raw.xls',b'original')
         with self.assertRaises(HistoryError):h.immutable('runtime/raw.xls',b'changed')

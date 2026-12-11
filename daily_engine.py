@@ -532,3 +532,30 @@ def recover_inflight(state, *, now):
         event['state'] = _aggregate(event)
     result['updatedAt'] = now
     return result
+
+
+def release_undelivered(state, event_key, *, now, confirmation):
+    """Return a stuck (uncertain/sending) event to pending after a human confirmed
+    in Telegram that none of its parts arrived. Never touches sent parts.
+    """
+    if confirmation != 'NOT_DELIVERED':
+        raise ValueError('Explicit NOT_DELIVERED confirmation is required')
+    result = _copy_state(state)
+    _time(now)
+    event = result['outbox'].get(event_key)
+    if event is None:
+        raise ValueError('Unknown event key')
+    released = 0
+    for part in event['parts']:
+        if part['state'] in ('uncertain', 'sending'):
+            if part['attempts']:
+                part['attempts'][-1].update(outcome='not_delivered_confirmed', finishedAt=now)
+            part.update(state='pending', updatedAt=now)
+            part.pop('attemptId', None)
+            part.pop('startedAt', None)
+            released += 1
+    if not released:
+        raise ValueError('Event has no uncertain or sending part')
+    event['state'] = _aggregate(event)
+    result['updatedAt'] = now
+    return result
