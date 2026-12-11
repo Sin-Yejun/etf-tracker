@@ -110,7 +110,8 @@ class RunnerTests(unittest.TestCase):
   self.assertFalse(completed_today(H(ok),dt.date(2026,11,14)))
   self.assertFalse(completed_today(H(None),today))
   self.assertFalse(completed_today(H({**ok,'mode':'dry_run'}),today))
-  self.assertFalse(completed_today(H({**ok,'pendingBacklog':1}),today))
+  self.assertFalse(completed_today(H({**ok,'pendingUnsent':1}),today))
+  self.assertTrue(completed_today(H({**ok,'pendingBacklog':6}),today))  # waiting backlog is not a failure
   self.assertFalse(completed_today(H({**ok,'results':[{'fund':'koact','cuVerified':True,'outcome':{'status':'source_error'}}]}),today))
   self.assertFalse(completed_today(H({**ok,'notices':[{'status':'send_failed'}]}),today))
   self.assertFalse(completed_today(H({'mode':'scheduled','checkedAt':'2026-11-13T08:00:47+09:00'}),today))

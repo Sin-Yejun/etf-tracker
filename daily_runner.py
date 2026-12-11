@@ -173,7 +173,7 @@ def notice_already_sent(history,today,notice):
 
 
 def run_failed(report):
-    return any(r['outcome']['status'] in ('source_error','held') or not r['cuVerified'] for r in report['results']) or report.get('outboxNeedsReview',0)>0 or report.get('pendingBacklog',0)>0 or any(n.get('status')=='send_failed' for n in report.get('notices',[]))
+    return any(r['outcome']['status'] in ('source_error','held') or not r['cuVerified'] for r in report['results']) or report.get('outboxNeedsReview',0)>0 or report.get('pendingUnsent',0)>0 or any(n.get('status')=='send_failed' for n in report.get('notices',[]))
 
 
 def completed_today(history,today):
@@ -256,6 +256,10 @@ def run(dry_run=True,fallback=False):
             time.sleep(1.2) # Same per-recipient pacing as dispatch_pending.
         report['noticeMessages']=sum(n['status']=='sent' for n in report['notices'])
         report['pendingBacklog']=sum(event['state'] in ('pending','retry_wait') for event in state['outbox'].values())
+        # Backlog for a fund with no fresh change today is waiting by design (it goes out on
+        # that fund's next changed disclosure), so only a fund we tried to send for fails the run.
+        changed={r['fund'] for r in report['results'] if r['outcome']['status']=='changed'}
+        report['pendingUnsent']=sum(event['state'] in ('pending','retry_wait') and event['fund'] in changed for event in state['outbox'].values())
         report['outboxNeedsReview']=sum(event['state'] in ('uncertain','blocked') or bool(event.get('holdReason')) for event in state['outbox'].values())
         report['runUrl']='https://github.com/Sin-Yejun/etf-tracker/actions/runs/'+os.getenv('GITHUB_RUN_ID','')
         report_bytes=(json.dumps(report,ensure_ascii=False,sort_keys=True)+'\n').encode()
