@@ -16,6 +16,9 @@ BRANCH='runtime'
 MAX_STATE=32*1024*1024
 # Backoff before re-sending a write that verifiably did not land.
 RETRY_DELAYS=(2,5,10)
+# Right after a commit the contents API can still serve the previous version
+# for a few seconds, so a mismatching read is re-checked before it counts.
+READBACK_DELAYS=(1,2,4,8)
 
 class HistoryError(Exception): pass
 
@@ -49,6 +52,13 @@ class GitHubHistory:
             try:return self.request('GET',path,raw=True)
             except HistoryError:self.sleep(delay)
         return self.request('GET',path,raw=True)
+    def settled_read(self,path,expected):
+        """Read until the content equals one of `expected` or the delays run out."""
+        current=self.read(path)
+        for delay in READBACK_DELAYS:
+            if current in expected:break
+            self.sleep(delay);current=self.read(path)
+        return current
     @staticmethod
     def blob_sha(data):return hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
     def put(self,path,data,previous=None):
@@ -63,11 +73,11 @@ class GitHubHistory:
             try:
                 self.request('PUT',path,payload);break
             except HistoryError:
-                current=self.read(path)
+                current=self.settled_read(path,(data,previous))
                 if current==data:break
                 if current!=previous or attempt==len(RETRY_DELAYS):raise
                 self.sleep(RETRY_DELAYS[attempt])
-        if self.read(path)!=data:raise HistoryError('History write readback mismatch')
+        if self.settled_read(path,(data,))!=data:raise HistoryError('History write readback mismatch')
     def immutable(self,path,data):
         previous=self.read(path)
         if previous is not None:

@@ -274,7 +274,10 @@ def main():
         # schedule remains as a delayed fallback that stands down once today's run succeeded.
         if event not in ('schedule','repository_dispatch','workflow_dispatch'):raise ValueError('Unsupported trigger')
         return run(dry_run=event=='workflow_dispatch',fallback=event=='schedule')
-    except BaseException:
+    except BaseException as error:
+        # HistoryError and engine ValueErrors carry fixed, non-secret messages.
+        if isinstance(error,(HistoryError,ValueError,CUError)):print('Stop reason: '+type(error).__name__+': '+str(error))
+        else:print('Stop reason: '+type(error).__name__)
         print('Daily run stopped safely. Do not infer unchanged holdings or retry an uncertain send. Inspect persisted status; no secret diagnostics are printed.')
         return 1
 if __name__=='__main__':sys.exit(main())
