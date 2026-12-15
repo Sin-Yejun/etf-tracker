@@ -1,7 +1,7 @@
 import copy,datetime as dt,hashlib,json,unittest
 from pathlib import Path
 from unittest.mock import patch
-from daily_runner import latest_collection,dispatch_pending,validate_recipient,notice_text,send_notice,notice_already_sent,completed_today
+from daily_runner import latest_collection,dispatch_pending,validate_recipient,notice_text,send_notice,notice_already_sent,completed_today,fallback_slot_passed,run
 from daily_engine import new_state,ingest_collection,pending_parts,recover_inflight
 from github_history import HistoryError
 ROOT=Path(__file__).parent
@@ -100,6 +100,15 @@ class RunnerTests(unittest.TestCase):
   self.assertTrue(notice_already_sent(H(),dt.date(2026,11,13),notice))
   self.assertFalse(notice_already_sent(H(),dt.date(2026,11,13),{**notice,'fund':'time'}))
   self.assertFalse(notice_already_sent(H(),dt.date(2026,11,13),{**notice,'afterDate':'2026-11-12'}))
+ def test_fallback_after_midnight_stands_down(self):
+  from zoneinfo import ZoneInfo;kst=ZoneInfo('Asia/Seoul')
+  self.assertTrue(fallback_slot_passed(dt.datetime(2026,12,16,1,21,tzinfo=kst)))  # Mon slot run 17h late
+  self.assertTrue(fallback_slot_passed(dt.datetime(2026,12,16,7,59,tzinfo=kst)))
+  self.assertFalse(fallback_slot_passed(dt.datetime(2026,12,16,8,0,tzinfo=kst)))
+  self.assertFalse(fallback_slot_passed(dt.datetime(2026,12,14,19,24,tzinfo=kst)))  # same-day delay keeps today's checks
+  with patch('daily_runner.GitHubHistory',side_effect=AssertionError('must not touch history')):
+   self.assertEqual(run(dry_run=False,fallback=True,now=dt.datetime(2026,12,16,1,21,tzinfo=kst)),0)
+
  def test_fallback_stands_down_only_after_clean_run_today(self):
   class H:
    def __init__(self,doc):self.doc=None if doc is None else json.dumps(doc).encode()
