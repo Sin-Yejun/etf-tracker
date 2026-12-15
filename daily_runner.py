@@ -189,8 +189,20 @@ def completed_today(history,today):
     except Exception:return False
 
 
-def run(dry_run=True,fallback=False):
-    now=dt.datetime.now(ZoneInfo('Asia/Seoul'));today=now.date()
+def fallback_slot_passed(now):
+    """True when a delayed fallback run has crossed into the next KST day.
+
+    The cron slot is 23:00 UTC, which is 08:00 KST. A fallback that starts
+    before 08:00 KST is at least 16 hours late and belongs to the previous
+    day's slot, so it must not collect or send for the new day.
+    """
+    return now.astimezone(ZoneInfo('Asia/Seoul')).time()<dt.time(8,0)
+
+
+def run(dry_run=True,fallback=False,now=None):
+    now=now or dt.datetime.now(ZoneInfo('Asia/Seoul'));today=now.date()
+    if fallback and not dry_run and fallback_slot_passed(now):
+        print('Fallback schedule: started after midnight KST for an earlier slot; nothing to do');return 0
     if not dry_run and today.weekday()>4:
         print('Outside approved Korean weekday; no collection or send');return 0
     token=os.getenv('TELEGRAM_BOT_TOKEN','') if not dry_run else ''
